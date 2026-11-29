@@ -63,6 +63,8 @@
   .sheet .row button,.sheet .row a{flex:1;min-width:140px;text-align:center;border-radius:12px;padding:12px;font-size:15px;font-weight:700;text-decoration:none;cursor:pointer;font-family:inherit}
   .btn-save{background:var(--hit);color:#fff;border:0}
   .btn-x{background:#000;color:#fff;border:0}
+  .howto{font-size:14px;line-height:1.7;margin:12px 0}
+  .btn-sub{display:block;margin:10px auto 0;background:none;border:1px solid var(--edge);border-radius:10px;padding:8px 14px;font-size:13px;color:var(--ink);cursor:pointer;font-family:inherit}
   .btn-close{background:none;border:0;color:var(--sub);font-size:14px;margin-top:10px;cursor:pointer;font-family:inherit}
   .note{font-size:12px;color:var(--sub);margin:8px 0 0}
   .result .oracle{font-size:13px;color:var(--sub);letter-spacing:.2em;margin:0 0 6px}
@@ -119,14 +121,12 @@
   <div class="sheet">
     <h3>結果をXにポスト</h3>
     <img id="shareImg" alt="結果の画像">
-    <ol>
-      <li>「画像を保存」で画像を保存する</li>
-      <li>「Xで投稿する」を押し、開いた投稿画面に保存した画像を添付する</li>
-    </ol>
+    <p class="howto" id="howto"></p>
     <div class="row">
-      <button class="btn-save" id="saveImg">画像を保存</button>
-      <a class="btn-x" id="xLink" target="_blank" rel="noopener">Xで投稿する</a>
+      <button class="btn-x" id="shareBtn">画像つきでシェア</button>
+      <a class="btn-x" id="xLink" target="_blank" rel="noopener">画像をコピーしてXを開く</a>
     </div>
+    <button class="btn-sub" id="saveImg">画像だけ保存する</button>
     <p class="note" id="saveNote"></p>
     <button class="btn-close" id="closeModal">閉じる</button>
   </div>
@@ -712,11 +712,50 @@ function postText(){
 function openShare(){
   const cv = drawCard();
   document.getElementById("shareImg").src = cv.toDataURL("image/png");
-  cv.toBlob(b => shareBlob = b, "image/png");
-  document.getElementById("xLink").href = "https://x.com/intent/post?text=" + encodeURIComponent(postText());
-  document.getElementById("saveNote").textContent = "";
+  shareBlob = null;
+  const shareBtn = document.getElementById("shareBtn"), xLink = document.getElementById("xLink");
+  const howto = document.getElementById("howto"), note = document.getElementById("saveNote");
+  xLink.href = "https://x.com/intent/post?text=" + encodeURIComponent(postText());
+  note.textContent = "";
+  shareBtn.style.display = "none"; xLink.style.display = "";
+  howto.textContent = "画像を準備しています…";
   modal.classList.add("open");
+  cv.toBlob(b => {
+    shareBlob = b;
+    const {p} = current;
+    shareFile = new File([b], `ふらっと旅_${p.pref}${p.city}.png`, {type: "image/png"});
+    const mobile = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    let canShareFiles = false;
+    try { canShareFiles = !!(navigator.canShare && navigator.canShare({files: [shareFile]})); } catch (e) {}
+    if (mobile && canShareFiles) {
+      shareBtn.style.display = ""; xLink.style.display = "none";
+      howto.textContent = "「画像つきでシェア」を押して、共有先からXを選んでください。画像と文章が入った状態で投稿画面が開きます。";
+    } else if (navigator.clipboard && window.ClipboardItem) {
+      howto.textContent = "「画像をコピーしてXを開く」を押すと、画像をコピーしてから投稿画面を開きます。投稿画面で貼り付け（パソコンなら Ctrl+V）すると画像が添付されます。";
+    } else {
+      xLink.textContent = "Xで投稿する";
+      howto.textContent = "「画像だけ保存する」で画像を保存してから「Xで投稿する」を押し、保存した画像を添付してください。";
+    }
+  }, "image/png");
 }
+let shareFile = null;
+document.getElementById("shareBtn").onclick = async () => {
+  const note = document.getElementById("saveNote");
+  if (!shareFile) return;
+  try {
+    await navigator.share({files: [shareFile], text: postText()});
+  } catch (e) {
+    if (e && e.name === "AbortError") return;
+    note.textContent = "シェアできませんでした。「画像だけ保存する」で保存してから、Xに添付してください。";
+  }
+};
+document.getElementById("xLink").addEventListener("click", () => {
+  const note = document.getElementById("saveNote");
+  if (!shareBlob || !(navigator.clipboard && window.ClipboardItem)) return;
+  navigator.clipboard.write([new ClipboardItem({"image/png": shareBlob})])
+    .then(() => { note.textContent = "画像をコピーしました。Xの投稿画面で貼り付け（パソコンなら Ctrl+V）してください。"; })
+    .catch(() => { note.textContent = "画像をコピーできませんでした。「画像だけ保存する」で保存してから添付してください。"; });
+});
 
 let downloadsApi = null;
 const saveBtn = document.getElementById("saveImg");
@@ -741,7 +780,7 @@ saveBtn.onclick = async () => {
   }
   try {
     await downloadsApi.save({filename: `ふらっと旅_${p.pref}${p.city}.png`, data: shareBlob});
-    note.textContent = "保存しました。次に「Xで投稿する」を押して画像を添付してください。";
+    note.textContent = "保存しました。Xの投稿画面で、保存した画像を添付してください。";
   } catch (e) {
     const code = e && e.code;
     if (code === "declined") note.textContent = "保存をキャンセルしました。";
